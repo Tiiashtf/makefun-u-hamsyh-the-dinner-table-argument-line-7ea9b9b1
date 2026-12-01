@@ -1,66 +1,79 @@
 #!/usr/bin/env python3
-"""The Dinner Table Argument Line.
+"""Dinner-table argument line: one sentence, written to entry.txt.
 
-Writes a single original one-sentence unpopular food opinion, under 180
-characters, to /output/entry.txt.
-
-The line is a constant, so the program is fully deterministic: every run
-writes the same bytes.
+This program carries a single original sentence that argues an
+unpopular food opinion, and writes it out exactly the same way on
+every run. There is no randomness, no network access and nothing to
+read in: the sentence lives in the source, and the file it writes
+is always the same bytes.
 """
 
 import os
 import shutil
 import sys
 
-LINE = (
+OPINION = (
     "The correct way to eat a burger is upside down, and everyone holding "
     "it the right way up is just eating the mess they deserve."
 )
 
+# The sealed gate for this bounty: entry.txt must hold UTF-8 text of
+# 1 to 180 characters, and more than whitespace.
+LIMIT = 180
 
-def clear_contents(path):
-    """Remove only the CONTENTS of the output directory, never the dir.
 
-    The grader may run this program with a root-owned output directory
-    inside a sticky parent, so deleting the directory itself can fail
-    with EPERM. Nested directories are removed recursively, symlinks are
-    unlinked (never followed), and fifos/sockets are unlinked.
+def empty_directory(directory):
+    """Clear a directory's contents without removing the directory.
+
+    A grader can hand this program an output folder owned by root
+    inside a sticky parent directory, where removing the folder
+    itself would fail. So only what sits inside it goes away: plain
+    files and links are unlinked, subdirectories are removed whole,
+    and anything else (a fifo, a socket) is unlinked too. Links are
+    never followed.
     """
-    for name in os.listdir(path):
-        target = os.path.join(path, name)
-        if os.path.islink(target) or not os.path.isdir(target):
-            os.unlink(target)
+    for name in os.listdir(directory):
+        path = os.path.join(directory, name)
+        if os.path.islink(path) or not os.path.isdir(path):
+            os.unlink(path)
         else:
-            shutil.rmtree(target)
+            shutil.rmtree(path)
+
+
+def write_and_check():
+    """Write the sentence to entry.txt, then read it back and check it."""
+    out_dir = os.environ.get("MAKEFUN_OUTPUT_DIR", "/output")
+    if os.path.exists(out_dir) and not os.path.isdir(out_dir):
+        # A stray file sitting where the folder should be would make
+        # makedirs fail, so move it out of the way first.
+        os.unlink(out_dir)
+    if not os.path.isdir(out_dir):
+        os.makedirs(out_dir, exist_ok=True)
+    empty_directory(out_dir)
+
+    payload = OPINION.encode("utf-8")
+    entry_path = os.path.join(out_dir, "entry.txt")
+    with open(entry_path, "wb") as handle:
+        handle.write(payload)
+
+    with open(entry_path, "rb") as handle:
+        stored = handle.read()
+    if stored != payload:
+        print("entry.txt is not the sentence this program meant to write",
+              file=sys.stderr)
+        return 1
+    text = stored.decode("utf-8")
+    if text != OPINION:
+        print("entry.txt does not decode back to the sentence", file=sys.stderr)
+        return 1
+    if not 1 <= len(text) <= LIMIT or not text.strip():
+        print("entry.txt is outside the 1-180 character gate", file=sys.stderr)
+        return 1
+    return 0
 
 
 def main():
-    output_dir = os.environ.get("MAKEFUN_OUTPUT_DIR", "/output")
-    if not os.path.isdir(output_dir):
-        os.makedirs(output_dir, exist_ok=True)
-    clear_contents(output_dir)
-
-    data = LINE.encode("utf-8")
-    entry_path = os.path.join(output_dir, "entry.txt")
-    with open(entry_path, "wb") as f:
-        f.write(data)
-
-    # Read back and verify: byte-for-byte identical, decodes to the exact
-    # line, and inside the gate (UTF-8 text, 1 to 180 characters, not
-    # only whitespace).
-    with open(entry_path, "rb") as f:
-        written = f.read()
-    if written != data:
-        print("entry.txt differs from the intended line", file=sys.stderr)
-        return 1
-    text = written.decode("utf-8")
-    if text != LINE:
-        print("entry.txt does not decode to the intended line", file=sys.stderr)
-        return 1
-    if not 1 <= len(text) <= 180 or not text.strip():
-        print("entry.txt fails the 1-180 character gate", file=sys.stderr)
-        return 1
-    return 0
+    return write_and_check()
 
 
 if __name__ == "__main__":
